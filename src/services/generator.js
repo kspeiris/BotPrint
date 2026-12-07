@@ -25,6 +25,25 @@ def driver():
     return webdriver.Chrome(options=o)
 def set_context(d,bid):
     d.execute_script("window.BOTPRINT_TEST_CONTEXT={userType:'Bot',botType:arguments[0],sessionSource:'Selenium',botId:arguments[1],coordinationGroupId:arguments[2]};",PROFILE,bid,GROUP)
+def bring_below_header(d, element):
+    # The app's fixed/sticky topbar can intercept clicks after a normal
+    # scrollIntoView(). Leave enough room for it before interacting.
+    d.execute_script("""
+        const el = arguments[0];
+        const header = document.querySelector('header.topbar');
+        const offset = (header ? header.getBoundingClientRect().height : 0) + 24;
+        const rect = el.getBoundingClientRect();
+        window.scrollBy({top: rect.top - offset, behavior: 'instant'});
+    """, element)
+    time.sleep(.1)
+def wait_and_click(d, element):
+    bring_below_header(d, element)
+    try:
+        WebDriverWait(d,12).until(lambda _: element.is_displayed() and element.is_enabled())
+        element.click()
+    except Exception:
+        # JS is only a fallback for residual overlay/interception cases.
+        d.execute_script("arguments[0].click();", element)
 def click_text(d, text):
     for e in d.find_elements(By.CSS_SELECTOR,'button,[role=button],a'):
         try:
@@ -45,14 +64,15 @@ def workflow(d,bid):
         fields=[('input[name="displayName"]',f'Research Test {bid[-4:]}'),('input[name="email"]',f'{bid[-4:]}@example.test'),('textarea[name="comments"]','Controlled Selenium research interaction')]
         for selector,value in fields:
             try:
-                e=form.find_element(By.CSS_SELECTOR,selector); e.click(); pause(); e.clear()
+                e=WebDriverWait(d,12).until(EC.element_to_be_clickable((By.CSS_SELECTOR,selector)))
+                bring_below_header(d,e); e.click(); pause(); e.clear()
                 for ch in value: e.send_keys(ch); time.sleep(random.uniform(.015,.06) if PROFILE=='MimicBot' else .005)
             except Exception as ex: print(bid,'field skipped',selector,str(ex)[:100])
         try: Select(form.find_element(By.NAME,'topic')).select_by_value(random.choice(['web','mobile','coordination']))
         except Exception: pass
         try:
             checkbox=form.find_element(By.NAME,'consentDemo')
-            if not checkbox.is_selected(): checkbox.click()
+            if not checkbox.is_selected(): wait_and_click(d,checkbox)
         except Exception: pass
         # Scrolling and pointer movement generate the same tracker events as human sessions.
         # Walk through the taller research form in several smaller steps so
@@ -60,7 +80,8 @@ def workflow(d,bid):
         for _ in range(12):
             d.execute_script('window.scrollBy({top:arguments[0],behavior:"instant"})',random.choice([110,140,180,220,-60,-90])); pause()
         set_context(d,bid)
-        form.find_element(By.CSS_SELECTOR,'button[type="submit"]').click(); pause()
+        submit=WebDriverWait(d,12).until(EC.element_to_be_clickable((By.CSS_SELECTOR,'button[type="submit"]')))
+        wait_and_click(d,submit); pause()
         print(bid,'demo form interaction completed')
     except Exception as ex:
         print(bid,'form not found; check target URL and app build:',str(ex)[:240])
