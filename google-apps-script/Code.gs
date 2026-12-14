@@ -1,22 +1,10 @@
-/** BotPrint shared research event collector. Use only for consented/authorized studies. */
-const SHEET_NAME = 'Events';
-const HEADERS = ['SessionID','UserType','BotType','SessionSource','BotID','CoordinationGroupID','EventType','Timestamp','ElapsedMs','IdleMs','Page','X','Y','DX','DY','Speed','Acceleration','ClickIntervalMs','ClickCount','ScrollDelta','ScrollSpeed','ScrollCount','InterKeyIntervalMs','TypingCount','KeyCategory','FieldType','NavigationCount','SessionDurationMs','TotalMouseSamples','TotalClicks','TotalScrolls','TotalTypingEvents','TotalNavigations','Value','Detail'];
-function doPost(e) {
-  try {
-    const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const sheet = getSheet_();
-    const row = [payload.sessionId,payload.userType,payload.botType,payload.sessionSource,payload.botId,payload.coordinationGroupId,payload.eventType,payload.timestamp,payload.elapsedMs,payload.idleMs,payload.page,payload.x,payload.y,payload.dx,payload.dy,payload.speed,payload.acceleration,payload.clickIntervalMs,payload.clickCount,payload.scrollDelta,payload.scrollSpeed,payload.scrollCount,payload.interKeyIntervalMs,payload.typingCount,payload.keyCategory,payload.fieldType,payload.navigationCount,payload.sessionDurationMs,payload.totalMouseSamples,payload.totalClicks,payload.totalScrolls,payload.totalTypingEvents,payload.totalNavigations,payload.value,payload.detail].map(v => v === undefined || v === null ? '' : safe_(v));
-    sheet.appendRow(row);
-    return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ok:false,error:String(err)})).setMimeType(ContentService.MimeType.JSON);
-  }
-}
-function doGet() { return ContentService.createTextOutput(JSON.stringify({service:'BotPrint collector',status:'ready',headers:HEADERS})).setMimeType(ContentService.MimeType.JSON); }
-function getSheet_() {
-  const ss=SpreadsheetApp.getActiveSpreadsheet(); let sheet=ss.getSheetByName(SHEET_NAME);
-  if(!sheet) sheet=ss.insertSheet(SHEET_NAME);
-  if(sheet.getLastRow()===0){sheet.appendRow(HEADERS);sheet.setFrozenRows(1);}
-  return sheet;
-}
-function safe_(value) { return String(value).replace(/[\r\n]/g,' ').slice(0,500); }
+/** BotPrint V2 collector. Legacy Events is never modified; writes go to Events_V2. */
+const SHEET_NAME='Events_V2';
+const HEADERS=['EventID','SessionID','UserType','BotType','SessionSource','BotID','CoordinationGroupID','RunID','SchemaVersion','EventType','Timestamp','ReceivedAt','EventSequenceNumber','ElapsedMs','IdleMs','Page','PreviousPage','PageDwellTimeMs','NavigationType','X','Y','DX','DY','Speed','Acceleration','ClickIntervalMs','ClickCount','ScrollDelta','ScrollSpeed','ScrollCount','InterKeyIntervalMs','TypingCount','KeyCategory','FieldType','NavigationCount','SessionDurationMs','TotalMouseSamples','TotalClicks','TotalScrolls','TotalTypingEvents','TotalNavigations','Value','Detail'];
+function doGet(){return json_({ok:true,service:'BotPrint collector',sheet:SHEET_NAME,schemaVersion:'2.0',headers:HEADERS});}
+function doPost(e){const lock=LockService.getScriptLock();try{lock.waitLock(10000);const body=JSON.parse((e&&e.postData&&e.postData.contents)||'{}');const events=Array.isArray(body.events)?body.events:[body];if(events.length>100)return json_({ok:false,error:'batch_limit'});const sheet=getSheet_();const existing=sheet.getLastRow()>1?new Set(sheet.getRange(2,1,sheet.getLastRow()-1,1).getValues().flat().filter(String)):new Set();const received=new Date().toISOString();const rows=[];events.forEach(x=>{validate_(x);if(!existing.has(String(x.eventId))){existing.add(String(x.eventId));rows.push(HEADERS.map(h=>safe_(map_(x,h,received))));}});if(rows.length)sheet.getRange(sheet.getLastRow()+1,1,rows.length,HEADERS.length).setValues(rows);return json_({ok:true,accepted:rows.length,duplicates:events.length-rows.length});}catch(err){return json_({ok:false,error:String(err)});}finally{try{lock.releaseLock();}catch(_){}}}
+function getSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();let s=ss.getSheetByName(SHEET_NAME);if(!s)s=ss.insertSheet(SHEET_NAME);if(s.getLastRow()===0){s.getRange(1,1,1,HEADERS.length).setValues([HEADERS]);s.setFrozenRows(1);}return s;}
+function validate_(x){if(!x.eventId||!x.sessionId||!x.eventType||!x.page)throw new Error('missing_required_field');if(String(x.page).length>200)throw new Error('invalid_page');if(x.eventType==='keypress'&&x.value)throw new Error('keyboard_content_not_allowed');}
+function map_(x,h,received){const keys={EventID:'eventId',SessionID:'sessionId',UserType:'userType',BotType:'botType',SessionSource:'sessionSource',BotID:'botId',CoordinationGroupID:'coordinationGroupId',RunID:'runId',SchemaVersion:'schemaVersion',EventType:'eventType',Timestamp:'timestamp',ReceivedAt:null,EventSequenceNumber:'eventSequenceNumber',ElapsedMs:'elapsedMs',IdleMs:'idleMs',Page:'page',PreviousPage:'previousPage',PageDwellTimeMs:'pageDwellTimeMs',NavigationType:'navigationType',X:'x',Y:'y',DX:'dx',DY:'dy',Speed:'speed',Acceleration:'acceleration',ClickIntervalMs:'clickIntervalMs',ClickCount:'clickCount',ScrollDelta:'scrollDelta',ScrollSpeed:'scrollSpeed',ScrollCount:'scrollCount',InterKeyIntervalMs:'interKeyIntervalMs',TypingCount:'typingCount',KeyCategory:'keyCategory',FieldType:'fieldType',NavigationCount:'navigationCount',SessionDurationMs:'sessionDurationMs',TotalMouseSamples:'totalMouseSamples',TotalClicks:'totalClicks',TotalScrolls:'totalScrolls',TotalTypingEvents:'totalTypingEvents',TotalNavigations:'totalNavigations',Value:'value',Detail:'detail'};return h==='ReceivedAt'?received:x[keys[h]];}
+function safe_(v){if(v===undefined||v===null)return '';const s=String(v).replace(/[\r\n]/g,' ').slice(0,500);return /^[=+\-@]/.test(s)?"'"+s:s;}
+function json_(x){return ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON);}
