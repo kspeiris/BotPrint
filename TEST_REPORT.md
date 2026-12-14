@@ -1,5 +1,5 @@
 # Test report
 
-Automated verification performed: `npm run build`.
+Automated verification: `npm run build` and `node --test tests/collect.test.mjs`. Proxy tests use a mocked backend.
 
-Manual checks to execute against the running app: open `/research/home`, navigate among product/article/contact routes, use browser back/forward, refresh, submit the demo form, and inspect CSV rows for `SessionID`, `EventID`, `EventSequenceNumber`, `PreviousPage`, and `PageDwellTimeMs`. Apps Script deployment and Google Sheets concurrency cannot be claimed here without the researcher’s deployment URL and workbook.
+Live browser, deployed proxy, Apps Script, and Google Sheets writes remain unverified. Set Netlify server variable `BOTPRINT_COLLECTOR_URL`; deploy current `Code.gs` as a new version; set Apps Script property `BOTPRINT_SPREADSHEET_ID` to a separate test workbook. Compare acknowledged EventIDs with rows in that workbook's `Events_V2` tab before production collection. Preserve existing browser storage during migration.
