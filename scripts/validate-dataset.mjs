@@ -1,0 +1,6 @@
+import fs from 'node:fs';
+const file=process.argv[2];if(!file){console.error('Usage: node scripts/validate-dataset.mjs events.json');process.exit(2)}
+const rows=JSON.parse(fs.readFileSync(file,'utf8'));const ids=new Set(),sessions=new Map(),issues=[];
+for(const r of rows){if(!r.eventId)issues.push('missing EventID');if(ids.has(r.eventId))issues.push(`duplicate EventID ${r.eventId}`);ids.add(r.eventId);if(!r.sessionId)issues.push('missing SessionID');if(!sessions.has(r.sessionId))sessions.set(r.sessionId,[]);sessions.get(r.sessionId).push(r);if(r.page&&!String(r.page).startsWith('/'))issues.push(`invalid page ${r.page}`);if(Number(r.pageDwellTimeMs)<0)issues.push('negative dwell time')}
+for(const [s,rs] of sessions){const starts=rs.filter(r=>r.eventType==='session_start').length;const ends=rs.filter(r=>r.eventType==='session_end').length;if(starts!==1)issues.push(`${s}: ${starts} session_start events`);if(ends>1)issues.push(`${s}: duplicate session_end events`);const seq=rs.map(r=>Number(r.eventSequenceNumber)).filter(Number.isFinite);if(seq.some((n,i)=>i&&n<=seq[i-1]))issues.push(`${s}: non-monotonic sequence`)}
+console.log(JSON.stringify({rows:rows.length,sessions:sessions.size,issues},null,2));process.exitCode=issues.length?1:0;

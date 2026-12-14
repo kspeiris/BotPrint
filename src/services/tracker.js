@@ -1,46 +1,21 @@
-import { sendEvent } from './api';
-
-const makeId = () => `S-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
-function sessionId() {
-  let id = sessionStorage.getItem('botprint-session-id');
-  if (!id) { id = makeId(); sessionStorage.setItem('botprint-session-id', id); }
-  return id;
-}
-
-export function createTracker(meta = {}) {
-  const botContext = window.BOTPRINT_TEST_CONTEXT || {};
-  const context = { sessionId: meta.sessionId || botContext.sessionId || sessionId(), userType: botContext.userType || meta.userType || 'Human', botType: botContext.botType || meta.botType || 'None', sessionSource: botContext.sessionSource || meta.sessionSource || 'Manual', botId: botContext.botId || '', coordinationGroupId: botContext.coordinationGroupId || '' };
-  const startedAt = Date.now();
-  let lastEventAt = startedAt, lastMoveAt = 0, lastX = null, lastY = null, lastSpeed = 0, lastClickAt = 0, lastKeyAt = 0, lastScrollY = window.scrollY;
-  const counts = { mouse: 0, clicks: 0, scrolls: 0, typing: 0, navigations: 0 };
-  const emit = (eventType, extra = {}) => {
-    const now = Date.now(); const event = { ...context, eventType, page: location.pathname, timestamp: now, elapsedMs: now - startedAt, idleMs: now - lastEventAt, sessionDurationMs: now - startedAt, ...extra };
-    lastEventAt = now; sendEvent(event);
-  };
-  const mouse = e => {
-    const now = Date.now(); if (now - lastMoveAt < 100) return;
-    const dx = lastX == null ? 0 : e.clientX - lastX, dy = lastY == null ? 0 : e.clientY - lastY;
-    const dt = lastMoveAt ? Math.max(1, now - lastMoveAt) : 1; const speed = Math.sqrt(dx*dx + dy*dy) / dt; const acceleration = (speed - lastSpeed) / dt;
-    lastMoveAt = now; lastX = e.clientX; lastY = e.clientY; lastSpeed = speed; counts.mouse++;
-    emit('mousemove', { x: Math.round(e.clientX), y: Math.round(e.clientY), dx: Math.round(dx), dy: Math.round(dy), speed, acceleration, totalMouseSamples: counts.mouse });
-  };
-  const click = e => {
-    const now = Date.now(); counts.clicks++;
-    emit('click', { x: Math.round(e.clientX), y: Math.round(e.clientY), value: e.target?.tagName || '', clickIntervalMs: lastClickAt ? now-lastClickAt : null, clickCount: counts.clicks, fieldType: e.target?.type || e.target?.tagName?.toLowerCase() || '' }); lastClickAt = now;
-  };
-  const scroll = () => {
-    const now = Date.now(); const y = window.scrollY; const delta = y-lastScrollY; const dt = Math.max(1, now-(scroll.lastAt||now)); counts.scrolls++;
-    emit('scroll', { x: Math.round(window.scrollX), y: Math.round(y), scrollDelta: delta, scrollSpeed: Math.abs(delta)/dt, scrollCount: counts.scrolls }); lastScrollY=y; scroll.lastAt=now;
-  };
-  const key = e => {
-    if (!e.target?.matches?.('input:not([type=password]),textarea,[contenteditable="true"]')) return;
-    const now=Date.now(); counts.typing++;
-    emit('keypress', { interKeyIntervalMs: lastKeyAt ? now-lastKeyAt : null, typingCount: counts.typing, keyCategory: e.key==='Backspace'?'Backspace':e.key==='Enter'?'Enter':e.key.length===1?'character':'control', fieldType: e.target?.type || e.target?.tagName?.toLowerCase() }); lastKeyAt=now;
-  };
-  const field = e => emit('field_interaction', { fieldType: e.target?.type || e.target?.tagName?.toLowerCase() || '', value: e.type });
-  const submit = e => { counts.navigations++; emit('form_submit', { value: 'demo-form', navigationCount: counts.navigations }); };
-  const pop = () => { counts.navigations++; emit('navigation', { value: location.pathname, navigationCount: counts.navigations }); };
-  window.addEventListener('mousemove', mouse, { passive: true }); window.addEventListener('click', click, { passive: true }); window.addEventListener('scroll', scroll, { passive: true }); window.addEventListener('keydown', key); window.addEventListener('focusin', field); window.addEventListener('change', field); window.addEventListener('submit', submit, true); window.addEventListener('popstate', pop);
-  emit('session_start', { value: 'start' });
-  return () => { window.removeEventListener('mousemove', mouse); window.removeEventListener('click', click); window.removeEventListener('scroll', scroll); window.removeEventListener('keydown', key); window.removeEventListener('focusin', field); window.removeEventListener('change', field); window.removeEventListener('submit', submit, true); window.removeEventListener('popstate', pop); emit('session_end', { value: 'end', totalMouseSamples: counts.mouse, totalClicks: counts.clicks, totalScrolls: counts.scrolls, totalTypingEvents: counts.typing, totalNavigations: counts.navigations, sessionDurationMs: Date.now()-startedAt }); };
+import {sendEvent,flushPending} from './api';
+const id=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(16).slice(2)}`;
+const route=()=>{const p=location.pathname||'/';return p.replace(/\/+$/,'')||'/'};
+const safePath=p=>{try{const u=new URL(p,location.origin);return u.pathname||'/'}catch{return '/'}};
+export function createTracker(meta={}){
+ const bot=window.BOTPRINT_TEST_CONTEXT||{}; const sid=meta.sessionId||bot.sessionId||sessionStorage.getItem('botprint-session-id')||id(); sessionStorage.setItem('botprint-session-id',sid);
+ const context={sessionId:sid,userType:bot.userType||meta.userType||'Human',botType:bot.botType||meta.botType||'None',sessionSource:bot.sessionSource||meta.sessionSource||'Manual',botId:bot.botId||'',coordinationGroupId:bot.coordinationGroupId||'',runId:bot.runId||sessionStorage.getItem('botprint-run-id')||''};
+ const started=Date.now();let last=started,lastMove=0,lastX=null,lastY=null,lastSpeed=0,lastClick=0,lastKey=0,lastScroll=scrollY,seq=0,previousPage=route(),pageEntered=started;const counts={mouse:0,clicks:0,scrolls:0,typing:0,navigations:0};
+ const emit=(eventType,extra={})=>{const now=Date.now();const event={eventId:id(),...context,schemaVersion:'2.0',eventType,page:route(),timestamp:new Date(now).toISOString(),receivedAt:'',eventSequenceNumber:++seq,elapsedMs:now-started,idleMs:now-last,sessionDurationMs:now-started,...extra};last=now;sendEvent(event)};
+ const nav=(type='pushState')=>{const current=route();if(current===previousPage)return;const now=Date.now();counts.navigations++;emit('navigation',{previousPage, page:current, pageDwellTimeMs:Math.max(0,now-pageEntered),navigationType:type,navigationCount:counts.navigations});previousPage=current;pageEntered=now};
+ const origPush=history.pushState,origReplace=history.replaceState;history.pushState=function(...a){const r=origPush.apply(this,a);nav('pushState');return r};history.replaceState=function(...a){const r=origReplace.apply(this,a);nav('replaceState');return r};
+ const mouse=e=>{const now=Date.now();if(now-lastMove<100)return;const dx=lastX==null?0:e.clientX-lastX,dy=lastY==null?0:e.clientY-lastY,dt=lastMove?Math.max(1,now-lastMove):1,speed=Math.hypot(dx,dy)/dt;lastMove=now;lastX=e.clientX;lastY=e.clientY;lastSpeed=speed;counts.mouse++;emit('mousemove',{x:Math.round(e.clientX),y:Math.round(e.clientY),dx:Math.round(dx),dy:Math.round(dy),speed,acceleration:speed/dt,totalMouseSamples:counts.mouse})};
+ const click=e=>{const now=Date.now();counts.clicks++;emit('click',{x:Math.round(e.clientX),y:Math.round(e.clientY),clickIntervalMs:lastClick?now-lastClick:null,clickCount:counts.clicks,fieldType:e.target?.type||e.target?.tagName?.toLowerCase()||''});lastClick=now};
+ const scrollFn=()=>{const now=Date.now(),y=scrollY,delta=y-lastScroll,dt=Math.max(1,now-(scrollFn.at||now));counts.scrolls++;emit('scroll',{x:scrollX,y,scrollDelta:delta,scrollSpeed:Math.abs(delta)/dt,scrollCount:counts.scrolls});lastScroll=y;scrollFn.at=now};
+ const key=e=>{if(!e.target?.matches?.('input:not([type=password]),textarea,[contenteditable=true]'))return;const now=Date.now();counts.typing++;emit('keypress',{interKeyIntervalMs:lastKey?now-lastKey:null,typingCount:counts.typing,keyCategory:e.key==='Backspace'?'Backspace':e.key==='Enter'?'Enter':e.key.length===1?'character':'control',fieldType:e.target.type||e.target.tagName.toLowerCase()});lastKey=now};
+ const field=e=>emit('field_interaction',{fieldType:e.target?.type||e.target?.tagName?.toLowerCase()||'',value:e.type});
+ const pop=()=>nav('popstate');
+ addEventListener('mousemove',mouse,{passive:true});addEventListener('click',click,{passive:true});addEventListener('scroll',scrollFn,{passive:true});addEventListener('keydown',key);addEventListener('focusin',field);addEventListener('change',field);addEventListener('popstate',pop);emit('session_start',{value:'start'});
+ const timer=setInterval(()=>{if(Date.now()-last>30000)emit('inactivity_sample',{value:'idle'});},10000);
+ return()=>{clearInterval(timer);removeEventListener('mousemove',mouse);removeEventListener('click',click);removeEventListener('scroll',scrollFn);removeEventListener('keydown',key);removeEventListener('focusin',field);removeEventListener('change',field);removeEventListener('popstate',pop);history.pushState=origPush;history.replaceState=origReplace;emit('session_end',{value:'end',totalMouseSamples:counts.mouse,totalClicks:counts.clicks,totalScrolls:counts.scrolls,totalTypingEvents:counts.typing,totalNavigations:counts.navigations});flushPending()};
 }

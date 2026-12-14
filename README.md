@@ -11,6 +11,10 @@ npm run dev
 
 Open the Vite URL printed in the terminal. In the app, open **Settings & integrations**, paste the deployed Google Apps Script Web App URL (optional during UI-only local testing), and save it. For a shared dataset across independent browser profiles, use the Google Apps Script collector; browser localStorage is isolated per browser.
 
+## V2 research environment
+
+Open `/research/home` for the participant environment. It uses the same tracker as controlled Selenium sessions and captures pathname-only navigation, event IDs, sequence numbers, previous-page dwell time, and privacy-safe keyboard timing. V2 events are buffered locally and sent in bounded batches when an Apps Script URL is configured. Use `node scripts/validate-dataset.mjs events.json` for a JSON validation report.
+
 ## Human data
 
 Open **Human collection**, click **Start human collection**, then interact with the **Sample interaction form**. Use only fictional sample values and collect participant data only with approved consent.
