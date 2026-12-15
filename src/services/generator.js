@@ -1,6 +1,6 @@
 export function generateSeleniumScript(c) {
  const q=s=>JSON.stringify(s), baseUrl=c.targetUrl.trim();
- let url=baseUrl; if(c.collectorUrl && /^https:\/\/script\.google\.com\/macros\/s\//.test(c.collectorUrl.trim())) { const join=url.includes('?')?'&':'?'; url += join+'botprintCollector='+encodeURIComponent(c.collectorUrl.trim()); }
+ let url=baseUrl;
  if(!/^https?:\/\//i.test(url)) throw new Error('Target URL must start with http:// or https://');
  const n=Math.max(1,Math.min(5,Number(c.botCount)||5)), runs=Math.max(1,Math.min(30,Number(c.loopCount)||1));
  return `# BotPrint controlled Selenium data collection. Use only your own/approved site.
@@ -16,7 +16,7 @@ BOTS=${n}
 RUNS=${runs}
 DELAY=${Math.max(0,Math.min(5000,Number(c.delayMs)||400))}/1000
 HEADLESS=${c.headless?'True':'False'}
-GROUP='coord-'+uuid.uuid4().hex[:10]
+GROUP='coord-'+uuid.uuid4().hex[:10] if PROFILE=='CoordinatedBot' else ''
 def pause(): time.sleep(random.uniform(.15,.45) if PROFILE=='RandomBot' else random.uniform(.25,.7) if PROFILE=='MimicBot' else random.uniform(.1,.3))
 def driver():
     o=webdriver.ChromeOptions()
@@ -52,16 +52,15 @@ def click_text(d, text):
     return False
 def workflow(d,bid):
     d.get(URL); WebDriverWait(d,20).until(EC.presence_of_element_located((By.TAG_NAME,'body'))); set_context(d,bid); pause()
-    # Open the human collection page, then start its tracker so bot events enter the same collector.
-    click_text(d,'Human collection'); pause()
-    if click_text(d,'Start human collection'): pause()
-    elif click_text(d,'Start collection'): pause()
+    d.get(URL.rstrip('/')+'/research/home'); set_context(d,bid); pause()
+    click_text(d,'I consent and begin'); pause()
     set_context(d,bid)
     # Interact with the same safe demo form shown to human participants.
     try:
-        form=WebDriverWait(d,12).until(EC.presence_of_element_located((By.ID,'botprint-research-form')))
+        click_text(d,'Contact'); pause()
+        form=WebDriverWait(d,12).until(EC.presence_of_element_located((By.TAG_NAME,'form')))
         d.execute_script("arguments[0].scrollIntoView({block:'center'});",form); pause()
-        fields=[('input[name="displayName"]',f'Research Test {bid[-4:]}'),('input[name="email"]',f'{bid[-4:]}@example.test'),('textarea[name="comments"]','Controlled Selenium research interaction')]
+        fields=[('input[aria-label="Feedback topic"]','Research topic'),('textarea[aria-label="Feedback"]','Controlled Selenium research interaction')]
         for selector,value in fields:
             try:
                 e=WebDriverWait(d,12).until(EC.element_to_be_clickable((By.CSS_SELECTOR,selector)))

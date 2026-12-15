@@ -11,7 +11,7 @@ npm run dev
 
 Open the Vite URL printed in the terminal. In the app, open **Settings & integrations**, paste the deployed Google Apps Script Web App URL (optional during UI-only local testing), and save it. For a shared dataset across independent browser profiles, use the Google Apps Script collector; browser localStorage is isolated per browser.
 
-For Netlify, configure the build environment variable `VITE_BOTPRINT_COLLECTOR_URL` to the Apps Script `/exec` URL, then trigger a new deploy. GitHub merges do not update an Apps Script deployment automatically.
+For Netlify, set the server environment variable `BOTPRINT_COLLECTOR_URL` to the Apps Script `/exec` URL and redeploy. The browser sends to the same-origin `/api/collect` function. Deploy `google-apps-script/Code.gs` as a new Apps Script version separately and set its `BOTPRINT_SPREADSHEET_ID` script property. Run locally with `npx netlify dev` to exercise the function; plain `npm run dev` serves only the frontend.
 
 ## V2 research environment
 
