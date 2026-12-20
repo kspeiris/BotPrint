@@ -51,16 +51,18 @@ def click_text(d, text):
         except Exception: pass
     return False
 def workflow(d,bid):
-    d.get(URL); WebDriverWait(d,20).until(EC.presence_of_element_located((By.TAG_NAME,'body'))); set_context(d,bid); pause()
-    d.get(URL.rstrip('/')+'/research/home'); set_context(d,bid); pause()
-    click_text(d,'I consent and begin'); pause()
-    set_context(d,bid)
+    d.get(URL); WebDriverWait(d,20).until(EC.presence_of_element_located((By.CSS_SELECTOR,'.sidebar'))); set_context(d,bid); pause()
+    wait_and_click(d,WebDriverWait(d,12).until(EC.element_to_be_clickable((By.XPATH,"//button[contains(.,'Start collection')]"))))
+    WebDriverWait(d,12).until(EC.alert_is_present()).accept()
+    WebDriverWait(d,12).until(EC.presence_of_element_located((By.ID,'botprint-research-form')))
+    pause()
     # Interact with the same safe demo form shown to human participants.
     try:
-        click_text(d,'Contact'); pause()
-        form=WebDriverWait(d,12).until(EC.presence_of_element_located((By.TAG_NAME,'form')))
+        wait_and_click(d,d.find_element(By.XPATH,"//nav/button[contains(.,'Overview')]")); pause()
+        wait_and_click(d,d.find_element(By.XPATH,"//nav/button[contains(.,'Human collection')]")); pause()
+        form=WebDriverWait(d,12).until(EC.presence_of_element_located((By.ID,'botprint-research-form')))
         d.execute_script("arguments[0].scrollIntoView({block:'center'});",form); pause()
-        fields=[('input[aria-label="Feedback topic"]','Research topic'),('textarea[aria-label="Feedback"]','Controlled Selenium research interaction')]
+        fields=[('input[name="displayName"]','Research Bot'),('input[name="email"]','research@example.test'),('textarea[name="comments"]','Controlled Selenium research interaction')]
         for selector,value in fields:
             try:
                 e=WebDriverWait(d,12).until(EC.element_to_be_clickable((By.CSS_SELECTOR,selector)))
@@ -79,8 +81,9 @@ def workflow(d,bid):
         for _ in range(12):
             d.execute_script('window.scrollBy({top:arguments[0],behavior:"instant"})',random.choice([110,140,180,220,-60,-90])); pause()
         set_context(d,bid)
-        submit=WebDriverWait(d,12).until(EC.element_to_be_clickable((By.CSS_SELECTOR,'button[type="submit"]')))
+        submit=WebDriverWait(d,12).until(EC.element_to_be_clickable((By.CSS_SELECTOR,'#botprint-research-form button[type="submit"]')))
         wait_and_click(d,submit); pause()
+        wait_and_click(d,d.find_element(By.XPATH,"//button[contains(.,'Complete research session')]")); pause()
         print(bid,'demo form interaction completed')
     except Exception as ex:
         print(bid,'form not found; check target URL and app build:',str(ex)[:240])
