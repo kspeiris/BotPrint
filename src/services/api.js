@@ -16,18 +16,18 @@ export function getSessions(){const m=new Map();for(const e of getEvents()){if(!
 // Legacy opaque requests may have removed these IDs from pending. Requeue valid V2 archive records;
 // the server deduplicates EventIDs. Never alter legacy records without an EventID.
 export function recoverPending(){const p=getPendingEvents(),ids=new Set(p.map(e=>e?.eventId)),ack=new Set(read(ACK));let changed=false;for(const e of getEvents()){if(e?.schemaVersion==='2.0'&&e.eventId&&!ids.has(e.eventId)&&!ack.has(e.eventId)){p.push(e);ids.add(e.eventId);changed=true}}if(changed)write(PENDING,p);update({});return p.length}
-let inflight=null,timer=null,retry=0;
-const schedule=(ms=1500)=>{if(timer)return;timer=setTimeout(()=>{timer=null;flushPending()},ms)};
-async function transmit(batch){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);try{
+let inflight=null,timer=null,retry=0,nextAttemptAt=0;
+const schedule=(ms=1500)=>{const delay=Math.max(ms,nextAttemptAt-Date.now());if(timer)clearTimeout(timer);timer=setTimeout(()=>{timer=null;flushPending()},delay)};
+async function transmit(batch){const started=performance.now(),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),22000);try{
  const response=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({schemaVersion:'2.0',events:batch}),signal:controller.signal});
  if(response.type==='opaque')throw Error('Unverifiable collector response');
  const result=await response.json();if(!response.ok||result.ok!==true)throw Error(result.error||`HTTP ${response.status}`);
  const ids=new Set([...(result.acceptedEventIds||[]),...(result.duplicateEventIds||[])]);
  if(ids.size!==batch.length||batch.some(e=>!ids.has(e.eventId)))throw Error('Incomplete collector acknowledgement');
  write(ACK,[...new Set([...read(ACK),...ids])]);write(PENDING,getPendingEvents().filter(e=>!ids.has(e.eventId)));
- retry=0;update({state:'delivered',delivered:status.delivered+ids.size,lastError:'',lastAcknowledgement:new Date().toISOString()});return true;
- }catch(e){retry=Math.min(retry+1,8);update({state:'failed',failed:status.failed+1,lastError:String(e.message||e)});schedule(Math.min(60000,1000*2**retry));return false}finally{clearTimeout(timeout)}}
-export function flushPending(){if(inflight)return inflight;const batch=getPendingEvents().slice(0,50);if(!batch.length){update({state:'idle'});return Promise.resolve(true)}update({state:'sending'});inflight=transmit(batch).finally(()=>{inflight=null;if(getPendingEvents().length&&retry===0)schedule(100)});return inflight}
+ retry=0;nextAttemptAt=0;update({state:'delivered',delivered:status.delivered+ids.size,lastError:'',lastAcknowledgement:new Date().toISOString()});console.info('[BotPrint collector]',{outcome:'acknowledged',latencyMs:Math.round(performance.now()-started),acceptedCount:(result.acceptedEventIds||[]).length,duplicateCount:(result.duplicateEventIds||[]).length,pendingCount:getPendingEvents().length});return true;
+ }catch(e){retry=Math.min(retry+1,8);const delay=Math.min(60000,1000*2**retry)*(0.75+Math.random()*0.5);nextAttemptAt=Date.now()+delay;update({state:'failed',failed:status.failed+1,lastError:String(e.message||e)});console.warn('[BotPrint collector]',{outcome:'retry',latencyMs:Math.round(performance.now()-started),attempt:retry,pendingCount:getPendingEvents().length,error:String(e.message||e)});schedule(delay);return false}finally{clearTimeout(timeout)}}
+export function flushPending(){if(inflight)return inflight;if(nextAttemptAt>Date.now()){schedule(nextAttemptAt-Date.now());return Promise.resolve(false)}const batch=getPendingEvents().slice(0,50);if(!batch.length){update({state:'idle'});return Promise.resolve(true)}update({state:'sending'});inflight=transmit(batch).finally(()=>{inflight=null;if(getPendingEvents().length&&retry===0)schedule(100)});return inflight}
 export function sendEvent(event){const pending=getPendingEvents();if(pending.length>=10000){update({state:'failed',lastError:'Pending queue full; export local data before continuing'});throw Error('Pending queue full')}
  const archive=getEvents();if(!archive.some(e=>e?.eventId===event.eventId))archive.push(event);
  try{write(ARCHIVE,archive);pending.push(event);write(PENDING,pending)}catch(e){update({state:'failed',lastError:'Browser storage full; export data'});throw e}
